@@ -1,4 +1,4 @@
-# Baby AI v1.0 (standalone app: phone and PC each run on their own)
+# Baby AI v1.3 (standalone app: phone and PC each run on their own)
 
 No PC has to be on. Each device holds its own encrypted copy of Baby AI's world and thinks by
 calling the brain directly. Both copies meet in your private GitHub storage repo, which is the logical storage.
@@ -15,8 +15,31 @@ calling the brain directly. Both copies meet in your private GitHub storage repo
 
 ## On each device (phone and PC)
 - Open the address. Phone: browser menu > Add to Home screen / Install. PC (Chrome/Edge): Install icon in address bar.
-- Create the SAME passphrase on both. Settings: paste your Anthropic key, your storage repo and token, tap Sync now.
+- Create the SAME passphrase on both. Settings > Brain: choose "My own brain" (free, on-device, offline) or Claude (needs a key).
+  Then add your storage repo and token and tap Sync now.
+- Own brain needs WebGPU (Chrome/Edge on PC, Chrome on a newer Android). First start downloads the model once.
 - Optional: Settings > Fingerprint / face unlock.
 - Talk: tap Talk for voice-to-voice (Chrome/Edge on PC, Chrome on Android). Say "stop talking" to end.
 
 Passphrase lost = data unrecoverable. That is what keeps it private.
+
+
+## v1.2 additions
+- Own brain is the default (no Anthropic key needed). Claude is an optional teacher.
+- Prove it: /prove claim checks where a claim comes from, flags echoes and non-primary news, shows visual source cards.
+  For real source checks and stock filings, set up the web gateway (GATEWAY_GUIDE.md).
+- Key code: Settings > Security > Set up key code. Open web/pk.html (Baby AI Key) as its own app on your phone.
+  It shows a 6-digit code after Face ID. Baby AI then needs passphrase + code.
+- Locks itself after 5 minutes without use. Name each device in Settings.
+- Labs: /task does a job, checks it, saves finished products, and keeps lessons from failures.
+  /wrong teaches it a mistake, /good rates an answer, Settings > Export saves approved answers for future training.
+
+## v1.3: it can listen
+- It turns speech into text itself, on the device (Whisper). No captions needed, nothing uploaded.
+- 🎧 Listen to a file: any audio or video file on your device (voice memos, lectures, meetings, clips you are allowed to keep).
+- 🖥 Listen to a tab (PC, Chrome or Edge): play a video or livestream in another tab, share that tab with audio, and Baby AI listens as it plays.
+- 🎤 Listen live: through the microphone. On a phone, this also picks up a video playing out loud.
+- /listen link: a direct public audio file or podcast episode (needs the web gateway).
+- Settings > Ears: choose English-fast or many-languages, then Download my ears (one time).
+- Only listen to what you have the right to listen to. Tell people when you are recording a conversation.
+- Captions (/yt) still work as a quick fallback.

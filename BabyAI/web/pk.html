@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020"><link rel="manifest" href="pk.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><title>Baby AI Key</title>
+<style>
+:root{--bg:#0b1020;--panel:#141b33;--line:#243056;--txt:#e8ecff;--dim:#8b96c4;--acc:#6c8cff;--ok:#38d39f;--bad:#ff6b81}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:radial-gradient(1200px 600px at 20% -10%,#1b2650,var(--bg));color:var(--txt);font:16px system-ui,sans-serif;display:flex}
+.card{margin:auto;width:min(92vw,380px);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;text-align:center;animation:rise .5s ease both}
+h1{margin:.2em 0}p,small{color:var(--dim)}input,button{font:inherit;color:var(--txt)}
+input{width:100%;padding:13px;margin:8px 0;background:#0e1530;border:1px solid var(--line);border-radius:12px}
+button{background:var(--acc);border:0;border-radius:12px;padding:12px 16px;cursor:pointer;margin:4px;transition:transform .15s}button:active{transform:scale(.97)}button.ghost{background:#1c2547;border:1px solid var(--line)}
+#code{font-size:46px;letter-spacing:6px;font-weight:700;margin:14px 0;font-variant-numeric:tabular-nums}
+.ring{width:84px;height:84px;margin:6px auto}.ring circle{fill:none;stroke-width:7}.ring .bg{stroke:#1a2346}.ring .fg{stroke:var(--ok);stroke-linecap:round;transition:stroke-dashoffset 1s linear}
+#msg{min-height:1.4em;color:var(--bad)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+</style></head><body><div class="card">
+<div style="font-size:40px">🔑</div><h1>Baby AI Key</h1>
+<div id="v-add" style="display:none"><p>Paste the setup key from Baby AI (Settings, Security, Set up key code).</p>
+<input id="sec" placeholder="XXXX XXXX XXXX XXXX …" autocomplete="off"><button id="save">Add key</button></div>
+<div id="v-lock" style="display:none"><p>Locked. Confirm it is you.</p><button id="unlock">Unlock with Face ID / fingerprint</button></div>
+<div id="v-code" style="display:none"><p>Type this into Baby AI:</p><div id="code">------</div>
+<svg class="ring" viewBox="0 0 84 84"><circle class="bg" cx="42" cy="42" r="36"/><circle class="fg" id="fg" cx="42" cy="42" r="36" transform="rotate(-90 42 42)" stroke-dasharray="226" stroke-dashoffset="0"/></svg>
+<button id="copy">Copy code</button><button class="ghost" id="hide">Lock</button></div>
+<div id="msg"></div>
+<p><small id="opts" style="display:none"><a href="#" id="bio" style="color:#8b96c4">Turn on Face ID / fingerprint</a> · <a href="#" id="rm" style="color:#8b96c4">Remove key from this device</a></small></p>
+<p><small>Codes change every 30 seconds and work once. This page keeps working offline.</small></p></div>
+<script src="core.js"></script>
+<script>
+const $=id=>document.getElementById(id);let tick=null,shown=false;
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+const b64u=u=>btoa(String.fromCharCode(...u)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+function view(v){['add','lock','code'].forEach(x=>$('v-'+x).style.display=x===v?'block':'none');$('opts').style.display=v==='add'?'none':'block'}
+function init(){if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});$('msg').textContent='';
+  if(!localStorage.getItem('pk_secret'))return view('add');if(localStorage.getItem('pk_bio'))view('lock');else showCode()}
+$('save').onclick=()=>{const s=$('sec').value.replace(/\s+/g,'').toUpperCase();if(!/^[A-Z2-7]{16,}$/.test(s)){$('msg').textContent='That does not look like a setup key.';return}
+  localStorage.setItem('pk_secret',s);$('sec').value='';showCode()};
+$('unlock').onclick=async()=>{try{await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:unb64u(localStorage.getItem('pk_bio'))}],userVerification:'required',timeout:60000}});showCode()}catch(e){$('msg').textContent='Face ID / fingerprint did not confirm.'}};
+$('bio').onclick=async e=>{e.preventDefault();try{const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Baby AI Key'},user:{id:rnd(16),name:'key',displayName:'Key'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required'},timeout:60000}});
+  localStorage.setItem('pk_bio',b64u(new Uint8Array(c.rawId)));$('msg').style.color='var(--ok)';$('msg').textContent='Face ID / fingerprint is now required to see codes.'}catch(err){$('msg').style.color='var(--bad)';$('msg').textContent='Could not turn it on: '+err.message}};
+$('rm').onclick=e=>{e.preventDefault();if(confirm('Remove the key from this device? You will need the setup key again.')){localStorage.removeItem('pk_secret');localStorage.removeItem('pk_bio');clearInterval(tick);view('add')}};
+$('hide').onclick=()=>{clearInterval(tick);localStorage.getItem('pk_bio')?view('lock'):showCode()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').dataset.c||'');$('copy').textContent='Copied'}catch(e){$('copy').textContent='Select and copy it'}setTimeout(()=>$('copy').textContent='Copy code',1500)};
+async function paint(){const s=localStorage.getItem('pk_secret');if(!s)return;const c=await BabyCore.totp(s);$('code').dataset.c=c;$('code').textContent=c.slice(0,3)+' '+c.slice(3);
+  const left=30-Math.floor((Date.now()/1000)%30);$('fg').style.strokeDashoffset=226*(1-left/30)}
+function showCode(){view('code');paint();clearInterval(tick);tick=setInterval(paint,1000);clearTimeout(window._h);window._h=setTimeout(()=>{if(localStorage.getItem('pk_bio')){clearInterval(tick);view('lock')}},60000)}
+init();
+</script></body></html>

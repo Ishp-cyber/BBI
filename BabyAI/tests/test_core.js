@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { Baby } = require('../web/core.js');
+const { Baby, totp, totpStep, b32enc, tierOf } = require('../web/core.js');
 const memStore = () => { const m = new Map(); return { get: async k => m.get(k), set: async (k, v) => { m.set(k, v); } }; };
 
 function fakeNet() {
@@ -9,6 +9,14 @@ function fakeNet() {
     log.push((o.method || 'GET') + ' ' + url);
     if (url.includes('api.anthropic.com')) {
       const b = JSON.parse(o.body); return R(200, { content: [{ type: 'text', text: 'mock reply to: ' + b.messages.at(-1).content.slice(0, 30) }] });
+    }
+    if (url.includes('wikipedia.org')) return R(200, { query: { pages: { 1: { index: 1, title: 'Sidechain compression', fullurl: 'https://en.wikipedia.org/wiki/Sidechain', extract: 'Sidechain compression ducks one signal using another. '.repeat(5) } } } });
+    if (url.startsWith('https://gw.example')) {
+      if (o.headers.Authorization !== 'Bearer gwtok') return R(401, { error: 'unauthorized' });
+      if (url.includes('/search')) return R(200, { results: [{ url: 'https://site.com/a', title: 'A' }, { url: 'https://site.com/b', title: 'B' }] });
+      if (url.includes('/sec')) return R(200, { name: 'Tesla, Inc.', cik: '1', filings: [{ form: '8-K', date: '2026-10-02', url: 'https://www.sec.gov/Archives/edgar/data/1/x/a.htm' }] });
+      if (url.includes('/yt')) return R(200, { title: 'Mix tutorial', text: 'In this video we learn how to mix vocals with compression and EQ. '.repeat(4) });
+      return R(200, { url: 'https://site.com/x', title: 'Page', text: 'Mastering for streaming means targeting around minus fourteen LUFS. '.repeat(4) });
     }
     const m = new URL(url).pathname.match(/^\/repos\/([^/]+\/[^/]+)\/contents\/?(.*)$/);
     if (!m || m[1] !== 'me/store') return R(404, { message: 'Not Found' });
@@ -58,10 +66,125 @@ function fakeNet() {
   console.log('ok compact/restore');
 
   // brain (no key, then key)
-  assert((await A.handle('hello')).includes('brain key'));
+  delete A.sec.brain; assert((await A.handle('hello')).includes('No brain chosen'));
   A.sec.apiKey = 'k'; assert((await A.handle('hello there')).startsWith('mock reply'));
   assert((await A.handle('/research mixing')).startsWith('mock reply'));
   console.log('ok brain');
+
+  // own on-device brain (fake model) works with no key and no internet
+  const seen = []; A.localBrain = { generate: async (sys, msgs, max) => { seen.push(sys); return 'local says hi'; } };
+  const keep = A.sec.apiKey; delete A.sec.apiKey; A.sec.brain = 'local';
+  assert.equal(await A.handle('what do you know about kick drums'), 'local says hi');
+  assert(seen[0].includes('sidechain'), 'local brain got recalled memory');
+  assert((await A.handle('/research x')).includes('needs the Claude brain'));
+  A.sec.brain = 'claude'; A.sec.apiKey = keep; delete A.localBrain;
+  console.log('ok own brain');
+
+  // ---- labs, lessons, web, languages (scripted fake brain)
+  {
+    const L = A; L.sec.brain = 'local'; let rev = 0, alwaysFail = false; const prompts = [];
+    L.localBrain = { generate: async (sys, msgs) => {
+      prompts.push(sys); const u = msgs.at(-1).content;
+      if (sys.startsWith('You are a strict reviewer')) return alwaysFail || ++rev === 1 ? 'FAIL no example given' : 'PASS looks complete';
+      if (sys.startsWith('In one sentence')) return 'Always include an example.';
+      if (u.includes('Problems found')) return 'improved draft with example';
+      if (sys.startsWith('Write concise')) return 'NOTES: ' + u.slice(0, 30);
+      return 'first draft';
+    } };
+    const r = await L.handle('/task explain sidechain compression');
+    assert(r.includes('improved draft') && r.includes('passed after 2 attempt'), r);
+    assert(L.data.items.some(i => i.ns === 'projects' && i.title.startsWith('Done:')), 'finished product stored');
+    assert(!L.data.items.some(i => i.ns === 'labs' && !i.del), 'lab cleaned up');
+    // failing task stores a lesson, and the lesson is shown to the brain next time
+    alwaysFail = true; const r2 = await L.handle('/task write a haiku about snare drums');
+    assert(r2.includes('did NOT save'), r2); alwaysFail = false;
+    assert(L.data.items.some(i => i.ns === 'failures' && i.body.includes('Always include an example')));
+    prompts.length = 0; await L.handle('write a haiku about snare drums please');
+    assert(prompts.at(-1).includes('Do NOT repeat'), 'lesson injected into next answer');
+    // admin correction
+    await L.handle('what is a limiter'); await L.handle('/wrong a limiter stops peaks, it is not a reverb');
+    prompts.length = 0; await L.handle('tell me what a limiter is'); assert(prompts.at(-1).includes('not a reverb'));
+    await L.handle('/good'); assert(L.trainingData().includes('"role":"assistant"'));
+    // web: Wikipedia only (no gateway)
+    assert((await L.handle('/web sidechain compression')).startsWith('Learned from the web'));
+    assert(L.data.items.some(i => i.ns === 'library' && i.title.includes('Sidechain')));
+    assert((await L.handle('/read https://x.com')).includes('gateway'));
+    // web: with own gateway
+    L.sec.web = { url: 'https://gw.example', token: 'gwtok' };
+    const w2 = await L.handle('/web loudness'); assert(w2.includes('site.com'), w2);
+    assert((await L.handle('/yt https://youtu.be/abcdefghijk')).startsWith('Learned'));
+    L.sec.web.token = 'wrong'; assert((await L.handle('/read https://x.com')).includes('Could not read'));
+    L.sec.web.token = 'gwtok';
+    // study queue
+    await L.handle('/queue eq basics, vocal chains'); assert((await L.handle('/queue')).includes('vocal chains'));
+    assert((await L.handle('/study 1')).includes('eq basics')); assert(!(await L.handle('/queue')).includes('eq basics'));
+    // language
+    await L.handle('/language es'); prompts.length = 0; await L.handle('hola'); assert(prompts.at(-1).includes('Reply in Spanish'));
+    await L.handle('/language en'); delete L.sec.web; delete L.localBrain; L.sec.brain = 'claude';
+    console.log('ok labs, lessons, web, queue, language');
+  }
+
+  // ---- ears: learn from transcribed audio
+  {
+    const E = A; E.sec.brain = 'local'; E.sec.web = { url: 'https://gw.example', token: 'gwtok' };
+    E.localBrain = { generate: async (sys, msgs) => 'NOTES: ' + msgs.at(-1).content.slice(0, 25) };
+    const speech = 'Today we talk about sidechain compression and how the kick drum ducks the bass line so the mix stays clear. '.repeat(3);
+    const r = await E.learnTranscript('mixing lecture', speech);
+    assert(r.includes('I listened') && r.includes('NOTES:'), r);
+    assert(E.data.items.some(i => i.ns === 'library' && i.title.startsWith('Heard:') && i.body.includes('Speech recognition can make mistakes')));
+    assert(E.takeCard().sources[0].domain.includes('heard by me'));
+    assert((await E.learnTranscript('silence', 'uh')).includes('could not hear'));
+    assert((await E.handle('/listen https://pod.com/a.mp3')).includes('not available'));
+    E.ears = { transcribeBuffer: async ab => 'podcast text about mastering for streaming platforms and loudness targets and true peak limits. '.repeat(2) };
+    const orig = net.bytes; E.fetch = async (u, o) => u.includes('/audio') ? new Response(new Uint8Array([1, 2, 3])) : net(u, o);
+    assert((await E.handle('/listen https://pod.com/a.mp3')).includes('I listened'));
+    E.fetch = net; delete E.ears; delete E.localBrain; delete E.sec.web; E.sec.brain = 'claude';
+    console.log('ok ears');
+  }
+
+  // ---- one-time key code (TOTP) and key-code login
+  assert.equal(await totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59000), '287082', 'RFC 6238 vector');
+  assert.equal(b32enc(new TextEncoder().encode('12345678901234567890')), 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
+  {
+    let now = 1_800_000_000_000; const st = memStore(); const K = new Baby(st, { iter: 1000, fetch: net, now: () => now });
+    await K.setup(PW); const sec = K.pkBegin();
+    await assert.rejects(K.pkActivate('000000'), /did not match/);
+    await K.pkActivate(await totp(sec, now)); assert(K.pkOn()); K.lock();
+    const K2 = new Baby(st, { iter: 1000, fetch: net, now: () => now });
+    await assert.rejects(K2.unlock(PW), /denied/);                      // passphrase alone is not enough
+    now += 31000; const code = await totp(sec, now);
+    await K2.unlock(PW, code); assert(K2.pkOn()); K2.lock();            // passphrase + code opens it
+    await assert.rejects(K2.unlock(PW, code), /denied/);                // same code can't be reused
+    now += 31000; await K2.unlock(PW, await totp(sec, now));
+    assert((await K2.handle('/audit')).includes('login_blocked'), 'blocked login was logged');
+    console.log('ok key code lock');
+  }
+
+  // ---- proof from the source
+  assert.equal(tierOf('https://x.com/elonmusk/status/1', 'did @elonmusk say this'), 'primary');
+  assert.equal(tierOf('https://x.com/randomguy/status/1', 'did @elonmusk say this'), 'social');
+  assert.equal(tierOf('https://www.sec.gov/Archives/a.htm', 'x'), 'primary');
+  assert.equal(tierOf('https://ir.tesla.com/press-release/q3', 'x'), 'primary');
+  assert.equal(tierOf('https://www.reuters.com/a', 'x'), 'wire');
+  {
+    const J = A, claim = 'Tesla delivered 462,890 vehicles in the third quarter';
+    const txt = (extra) => `Tesla delivered 462,890 vehicles in the third quarter of 2026. ${extra} More text follows about production and deliveries.`;
+    let c = J.judge(claim, [{ url: 'https://www.sec.gov/f/a.htm', text: txt('Filed with the SEC.') }, { url: 'https://www.cnbc.com/a', text: txt('Shares rose.') }]);
+    assert.equal(c.level, 'confirmed'); assert.equal(c.sources[0].tier, 'primary');
+    c = J.judge(claim, [{ url: 'https://www.cnbc.com/a', text: txt('Shares rose sharply on the news, analysts noted.') }, { url: 'https://www.bbc.com/b', text: 'Electric carmaker Tesla delivered 462,890 vehicles in the third quarter, a new company record, said a person familiar with it.' }, { url: 'https://www.wsj.com/c', text: 'Sources: Tesla delivered 462,890 vehicles in the third quarter, up from last year, according to deliveries data.' }]);
+    assert.equal(c.level, 'reported', JSON.stringify(c.sources.map(s => [s.domain, s.support, s.echoOf])));
+    const copy = txt('Syndicated wire copy about the delivery numbers that is identical everywhere.');
+    c = J.judge(claim, ['https://www.cnbc.com/a', 'https://www.bbc.com/b', 'https://www.wsj.com/c'].map(u => ({ url: u, text: copy })));
+    assert.equal(c.level, 'weak'); assert(c.note.includes('repeat another source') && c.note.includes('leak or rumor'), c.note);
+    c = J.judge(claim, [{ url: 'https://www.cnbc.com/a', text: 'Tesla delivered 412,000 vehicles in the third quarter.' }]); assert.equal(c.level, 'none', 'wrong number must not support');
+    c = J.judge(claim, [{ url: 'https://random.blog/a', text: 'Totally unrelated cooking recipe with garlic.' }]); assert.equal(c.level, 'none');
+    // end to end with the gateway + SEC mock
+    J.sec.web = { url: 'https://gw.example', token: 'gwtok' };
+    const out = await J.handle('/prove $TSLA mastering for streaming means targeting around minus fourteen LUFS');
+    const card = J.takeCard(); assert(card && card.type === 'evidence' && card.level === 'confirmed', out + JSON.stringify(card && card.level));
+    assert(card.sources.some(s => s.domain === 'sec.gov' && s.tier === 'primary'));
+    delete J.sec.web; console.log('ok proof from source');
+  }
 
   // sync: device A pushes, device B (new store, same passphrase) pulls and merges
   A.sec.gh = { repo: 'me/store', token: 'tok' };

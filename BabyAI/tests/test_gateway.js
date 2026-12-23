@@ -1,0 +1,32 @@
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path');
+(async () => {
+  const tmp = path.join(os.tmpdir(), 'bw-' + Date.now() + '.mjs'); fs.copyFileSync(path.join(__dirname, '../gateway/worker.js'), tmp);
+  const W = await import('file://' + tmp);
+  const t = W.htmlToText('<html><title>Hi &amp; bye</title><script>evil()</script><body><nav>menu</nav><p>Hello <b>world</b></p><p>Second</p></body></html>');
+  assert.equal(t.title, 'Hi & bye'); assert(t.text.includes('Hello world') && !t.text.includes('evil') && !t.text.includes('menu'));
+  const s = W.parseSearch('<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fa&rut=x">Ex <b>A</b></a><a class="result__snippet" href="x">About &amp; stuff</a>' +
+    '<a rel="nofollow" class="result__a" href="https://b.com/">B</a>');
+  assert.equal(s[0].url, 'https://example.com/a'); assert.equal(s[0].title, 'Ex A'); assert.equal(s[1].url, 'https://b.com/');
+  assert.equal(W.parseCaptionXml('<transcript><text start="0">Hello &amp;#39;there&amp;#39;</text><text>next</text></transcript>').length > 5, true);
+  const f = W.parseFeed('<rss><channel><title>News</title><item><title>Tesla <![CDATA[Q3]]> deliveries</title><link>https://ex.com/1</link><pubDate>Mon</pubDate><description>&lt;p&gt;Record&lt;/p&gt; numbers</description></item></channel></rss>');
+  assert.equal(f.items[0].link, 'https://ex.com/1'); assert(f.items[0].summary.includes('Record'));
+  const fl = W.buildFilings({ filings: { recent: { form: ['8-K', 'SC 13G', '10-Q'], filingDate: ['2026-10-01', 'x', '2026-09-01'], accessionNumber: ['0001-26-000001', 'a', '0001-26-000002'], primaryDocument: ['a.htm', 'b', 'c.htm'] } } }, '0001318605');
+  assert.equal(fl.length, 2); assert.equal(fl[0].url, 'https://www.sec.gov/Archives/edgar/data/1318605/000126000001/a.htm');
+  const env = { TOKEN: 'secret' };
+  assert.equal((await W.default.fetch(new Request('https://w/read?url=https://a.com'), env)).status, 401);
+  assert.equal((await W.default.fetch(new Request('https://w/read?url=http://127.0.0.1/x', { headers: { Authorization: 'Bearer secret' } }), env)).status, 502);
+  globalThis.fetch = async () => new Response('<title>T</title><p>Body text here</p>', { headers: { 'content-type': 'text/html' } });
+  const r = await W.default.fetch(new Request('https://w/read?url=https://a.com/x', { headers: { Authorization: 'Bearer secret' } }), env);
+  assert.equal(r.status, 200); assert((await r.json()).text.includes('Body text here'));
+  const hdr = { headers: { Authorization: 'Bearer secret' } };
+  assert.equal((await W.default.fetch(new Request('https://w/audio?url=https://www.youtube.com/watch?v=abcdefghijk', hdr), env)).status, 502, 'youtube blocked');
+  assert.equal((await W.default.fetch(new Request('https://w/audio?url=https://www.tiktok.com/@a/video/1', hdr), env)).status, 502, 'tiktok blocked');
+  globalThis.fetch = async () => new Response('x', { headers: { 'content-type': 'text/html', 'content-length': '1' } });
+  assert.equal((await W.default.fetch(new Request('https://w/audio?url=https://pod.com/a', hdr), env)).status, 502, 'non-audio refused');
+  globalThis.fetch = async () => new Response(new Uint8Array(100), { headers: { 'content-type': 'audio/mpeg', 'content-length': '100' } });
+  const au = await W.default.fetch(new Request('https://w/audio?url=https://pod.com/a.mp3', hdr), env); assert.equal(au.status, 200); assert.equal((await au.arrayBuffer()).byteLength, 100);
+  globalThis.fetch = async () => new Response(new Uint8Array(10), { headers: { 'content-type': 'audio/mpeg', 'content-length': String(50 * 1024 * 1024) } });
+  assert.equal((await W.default.fetch(new Request('https://w/audio?url=https://pod.com/big.mp3', hdr), env)).status, 502, 'too big refused');
+  assert(W.parseFeed('<rss><channel><item><title>Ep</title><link>l</link><enclosure url="https://pod.com/e.mp3" type="audio/mpeg"/></item></channel></rss>').items[0].audio === 'https://pod.com/e.mp3');
+  console.log('GATEWAY TESTS PASSED');
+})().catch(e => { console.error('FAIL', e); process.exit(1); });
