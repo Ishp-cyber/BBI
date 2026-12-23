@@ -16,7 +16,17 @@ as long as they are public. Sites that need a login, or that block Cloudflare, w
 5. Copy the worker address (looks like https://babyai-gateway.yourname.workers.dev).
 6. Baby AI > Settings > Web gateway: paste the address and the TOKEN, Save, tap Test.
 
+## Turn on the server room (my fast brain)
+In the Worker: Settings > Bindings > Add > Workers AI. Variable name: AI. Deploy.
+That gives Baby AI an open AI model running on Cloudflare's powerful chips, answering in seconds.
+No Claude, no ChatGPT, no company AI key. Cloudflare gives a free daily allowance (check their pricing page for the
+current size). Optional variable MODEL lets you pick another open model from the Workers AI catalog
+(default: @cf/meta/llama-3.1-8b-instruct). If you pass the daily limit it resets the next day, or Baby AI falls back
+to its on-device brain if you downloaded one.
+Sharing: give a friend a smart link (Settings > Link another device). They use your allowance. Change TOKEN to cut them off.
+
 ## What it can do
+/think the AI brain (POST)
 /search  web search (best effort)     /read  any public page     /yt  YouTube captions (best effort)
 /feed  RSS or Atom feeds (news sites, YouTube channel feeds, public Mastodon-style feeds)
 /sec   SEC filings for a stock ticker: the real primary source for company news

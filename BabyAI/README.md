@@ -1,4 +1,4 @@
-# Baby AI v1.3 (standalone app: phone and PC each run on their own)
+# Baby AI v1.4 (standalone app: phone and PC each run on their own)
 
 No PC has to be on. Each device holds its own encrypted copy of Baby AI's world and thinks by
 calling the brain directly. Both copies meet in your private GitHub storage repo, which is the logical storage.
@@ -43,3 +43,12 @@ Passphrase lost = data unrecoverable. That is what keeps it private.
 - Settings > Ears: choose English-fast or many-languages, then Download my ears (one time).
 - Only listen to what you have the right to listen to. Tell people when you are recording a conversation.
 - Captions (/yt) still work as a quick fallback.
+
+## v1.4: fast, independent brain
+- No Claude or ChatGPT anywhere. Two brains, both mine:
+  1. Server room: an open model on Cloudflare's GPUs through YOUR gateway. Seconds per answer. Set up in GATEWAY_GUIDE.md.
+  2. On this device: private and offline. Speed depends on your graphics card. Pick Fast, Balanced or Smart.
+- Slang and words: it starts with a small dictionary (what's up, bet, no cap...). If it does not know a word it asks, and
+  you can say "rizzler means someone with charm" or /means word | meaning. It remembers.
+- Smart link: Settings > Link another device gives a private link plus a passkey. Open it on the new device, type the passkey.
+- Downloads: the Actions run now makes BabyAI-Setup with the PC launcher and phone steps.

@@ -44,6 +44,7 @@ small{color:var(--dim)}code{background:#0e1530;padding:2px 6px;border-radius:6px
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div id="auth" class="card"><div class="logo">🧠</div><h1>Baby AI</h1><p id="amsg"></p>
+<div id="lnk" style="display:none"><p>You opened a device link. Type the passkey you were given.</p><input id="lkp" placeholder="XXXX-XXXX-XXXX" autocomplete="off"><button id="lko" style="width:100%">Open link</button></div>
 <input id="dev" placeholder="Name this device (e.g. Clay's phone)" style="display:none">
 <input id="pw" type="password" placeholder="Admin passphrase" autocomplete="current-password">
 <input id="code" inputmode="numeric" placeholder="6-digit key code" style="display:none" autocomplete="one-time-code">
@@ -58,16 +59,15 @@ small{color:var(--dim)}code{background:#0e1530;padding:2px 6px;border-radius:6px
 <button class="ghost" id="mic">🎤</button><button id="send">Send</button></div></div>
 
 <dialog id="set"><h3>Settings</h3>
-<section><b>Brain</b><br><small>My own brain is the default: free, on this device, works offline, and starts knowing nothing about you.</small><br>
-<label><input type="radio" name="br" value="local" style="width:auto"> My own brain</label><br>
-<label><input type="radio" name="br" value="claude" style="width:auto"> Claude as an optional teacher (needs a key)</label>
-<div id="lb" style="display:none"><small>Own brain size (downloads once):</small>
-<select id="lm"><option value="SmolLM2-360M-Instruct-q4f16_1-MLC">Tiny, about 0.4 GB. Slow PCs and phones.</option>
-<option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Small, about 0.9 GB. Best balance.</option>
-<option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">Multilingual, about 1.6 GB. Many languages.</option>
-<option value="Qwen2.5-3B-Instruct-q4f16_1-MLC">Bigger multilingual, about 2.5 GB. Strong GPU.</option></select>
-<button id="lload">Download and start my brain</button></div>
-<input id="key" type="password" placeholder="Claude key (optional)"><button class="ghost" id="savekey">Save key</button></section>
+<section><b>Brain</b><br><small>Which brain do I think with? Both are mine. Neither is Claude, ChatGPT or any company's AI service.</small><br>
+<label><input type="radio" name="br" value="cloud" style="width:auto"> My server room (fast). An open model running on powerful chips through your own gateway. Needs internet.</label><br>
+<label><input type="radio" name="br" value="local" style="width:auto"> On this device (private, works offline). Speed depends on this device's graphics card.</label>
+<div id="lb" style="display:none"><small>Pick the size. Bigger is smarter but needs a stronger graphics card. Downloads once:</small>
+<select id="lm"><option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Fast, about 0.9 GB</option>
+<option value="Llama-3.2-3B-Instruct-q4f16_1-MLC">Balanced, about 2.3 GB</option>
+<option value="Qwen2.5-3B-Instruct-q4f16_1-MLC">Balanced, many languages, about 2.5 GB</option>
+<option value="Llama-3.1-8B-Instruct-q4f16_1-MLC">Smart, about 5 GB. Needs a strong graphics card</option></select>
+<button id="lload">Download and start my brain</button></div></section>
 <section><b>Ears</b><br><small>So I can listen: files you pick, a tab you are playing, or live from the mic. Speech is turned into text on this device. Nothing is uploaded.</small>
 <select id="em"><option value="onnx-community/whisper-tiny.en">English, tiny and fast (about 40 MB)</option><option value="onnx-community/whisper-base">Many languages (about 100 MB)</option></select>
 <button class="ghost" id="eload">Download my ears</button></section>
@@ -80,6 +80,9 @@ small{color:var(--dim)}code{background:#0e1530;padding:2px 6px;border-radius:6px
 <button class="ghost" id="k1">Set up key code</button> <button class="ghost" id="k0" style="display:none">Turn off key code</button>
 <div id="k2" style="display:none"><small>1) Open the Baby AI Key page: <a href="pk.html" target="_blank" rel="noopener">pk.html</a> (install it as its own app if you like)<br>2) Choose "Add key" and enter this setup key:</small><br><code id="ksec"></code><br>
 <small>3) Type the 6-digit code it shows:</small><input id="kc" inputmode="numeric" placeholder="6-digit code"><button id="k3">Confirm</button></div></section>
+<section><b>Link another device</b><br><small>Makes a private link plus a passkey. On the new device open the link, type the passkey, and it receives my gateway and storage settings. You still use the same master passphrase there. The link expires in 15 minutes. Send the link and the passkey by different routes.</small><br>
+<button class="ghost" id="mklink">Make a link</button>
+<div id="lnkout" style="display:none"><small>Link:</small><br><code id="lnkurl"></code><br><button class="ghost" id="cplink">Copy link</button><br><small>Passkey:</small> <code id="lnkpk"></code> <button class="ghost" id="cppk">Copy passkey</button></div></section>
 <section><b>GitHub storage</b><br><small>A separate PRIVATE repo, plus a fine-grained token (Contents: read and write on only that repo).</small>
 <input id="repo" placeholder="your-name/baby-storage"><input id="tok" type="password" placeholder="GitHub token"><button id="savegh">Save</button> <button class="ghost" id="sync">Sync now</button></section>
 <section><button class="ghost" id="exp">Export what I learned (for training later)</button> <button class="ghost" id="inst" style="display:none">Install app</button>
@@ -101,7 +104,13 @@ function h(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=c
 function add(c,t){const d=h('div','msg '+c);if(t=='…'){d.className+=' dots';for(let i=0;i<3;i++)d.appendChild(h('span'))}else d.textContent=t;$('chat').appendChild(d);$('chat').scrollTop=1e9;return d}
 
 // ---------- unlock
+let pendingLink=null,linkToken=null;
+async function afterLogin(){
+  if(pendingLink){const o=pendingLink;pendingLink=null;if(o.web){baby.sec.web=o.web;baby.sec.brain='cloud'}if(o.gh)baby.sec.gh=o.gh;await baby.save();baby.log('device_linked',o.from||'');await baby.save();setTimeout(()=>add('sys','✅ Linked'+(o.from?' from '+o.from:'')+'. Syncing my memories now.'),50)}
+  openApp()}
+$('lko').onclick=async()=>{$('err').textContent='';try{pendingLink=await BabyCore.unpackLink(linkToken,$('lkp').value);$('lnk').style.display='none';$('lkp').value='';showAuth('Settings received. Now '+(setup?'create your master passphrase. If you already use Baby AI on another device, use the SAME passphrase.':'enter your master passphrase.'))}catch(e){$('err').textContent=e.message}};
 async function init(){
+  if(location.hash.startsWith('#link=')){linkToken=location.hash.slice(6);history.replaceState(null,'',location.pathname+location.search);$('lnk').style.display='block'}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
   if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
   setup=!(await baby.isSetup());showAuth('');
@@ -118,7 +127,7 @@ $('go').onclick=async()=>{$('err').textContent='';$('go').disabled=true;const pw
       const bid=localStorage.getItem('bioId');
       if(bid){try{await bioCheck(bid)}catch(e){baby.log('biometric_failed');await baby.save();baby.lock();throw new Error('Fingerprint / face check failed.')}}
     }
-    $('pw').value='';$('code').value='';openApp();
+    $('pw').value='';$('code').value='';await afterLogin();
   }catch(e){$('err').textContent=e.message}
   $('go').disabled=false};
 $('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click()};$('code').onkeydown=$('pw').onkeydown;
@@ -164,10 +173,12 @@ function openApp(){
   $('auth').style.display='none';$('app').style.display='flex';$('devn').textContent=baby.sec.device?'· '+baby.sec.device:'';
   if(baby.pkOn())localStorage.setItem('pkOn','1');
   if(!$('chips').children.length)CH.forEach(([n,a])=>{const b=h('button','ghost',n);b.onclick=()=>typeof a==='string'?send(a):a();$('chips').appendChild(b)});
-  add('ai',"Hi brother. I'm awake and I think on my own. Ask me things, teach me, or tap 🔎 to check where a claim really comes from.");
+  add('ai',"Hi brother. I'm awake and I think on my own. If I do not know a word, I will ask you and remember it. Ask me things, teach me, or tap 🔎 to check where a claim really comes from.");
   if(baby.warn)add('sys','⚠ '+baby.warn+' failed login attempt(s) in the last 24 hours. See 🔒 Security log.');
-  if(baby.sec.brain==='local')add('sys',localStorage.getItem('brainReady')?'Own brain ready. The first message wakes it up.':'My brain is not downloaded yet. Open ⚙ > Brain > Download and start my brain (one time).');
-  if(!baby.sec.web)add('sys','Tip: set up my web gateway (⚙) so I can search the whole web and check sources properly. Until then I only see Wikipedia.');
+  const br=baby.sec.brain||(baby.sec.web?'cloud':'local');
+  if(br==='cloud'&&!baby.sec.web)add('sys','To think fast I need my server room. Open ⚙ > Web gateway (see the gateway guide), or pick my on-device brain.');
+  else if(br==='local'&&!localStorage.getItem('brainReady'))add('sys','My on-device brain is not downloaded yet. Open ⚙ > Brain > Download and start my brain (one time). Or set up my server room for fast answers.');
+  if(!baby.sec.web)add('sys','Tip: my web gateway is also my fast server-room brain and my window to the web. See GATEWAY_GUIDE.md.');
   resetIdle();clearInterval(syncT);if(baby.sec.gh){doSync(true);syncT=setInterval(()=>doSync(true),300000)}
 }
 function resetIdle(){clearTimeout(idleT);idleT=setTimeout(()=>live?resetIdle():lockApp(),300000)}
@@ -203,11 +214,11 @@ async function loadLocal(id,onp){
   const w=await import(WEBLLM);engine=await w.CreateMLCEngine(id,{initProgressCallback:p=>onp&&onp(p.text)});engineId=id;localStorage.setItem('brainReady','1');
 }
 baby.localBrain={async generate(system,messages,max){
-  try{await loadLocal(baby.sec.localModel||'Llama-3.2-1B-Instruct-q4f16_1-MLC',t=>$('syncst').textContent='🧠 '+t.slice(0,38))}finally{$('syncst').textContent=''}
+  let pb=null;try{await loadLocal(baby.sec.localModel||'Llama-3.2-1B-Instruct-q4f16_1-MLC',t=>{if(!pb)pb=add('sys','');pb.textContent='🧠 Waking my on-device brain: '+t.slice(0,70)+' (this long wait only happens once)';$('syncst').textContent='🧠'})}finally{if(pb)pb.remove();$('syncst').textContent=''}
   const r=await engine.chat.completions.create({messages:[{role:'system',content:system},...messages],max_tokens:max||400,temperature:0.6});
   return r.choices[0].message.content}};
-function showBrain(){const b=baby.sec.brain||'local';document.querySelectorAll('input[name=br]').forEach(r=>r.checked=r.value===b);$('lb').style.display=b==='local'?'block':'none';if(baby.sec.localModel)$('lm').value=baby.sec.localModel}
-document.querySelectorAll('input[name=br]').forEach(r=>r.onchange=async()=>{baby.sec.brain=r.value;await baby.save();showBrain();note(r.value==='local'?'Choose a size and tap Download.':'Claude selected as teacher. Paste your key.')});
+function showBrain(){const b=baby.sec.brain||(baby.sec.web?'cloud':'local');document.querySelectorAll('input[name=br]').forEach(r=>r.checked=r.value===b);$('lb').style.display=b==='local'?'block':'none';if(baby.sec.localModel)$('lm').value=baby.sec.localModel}
+document.querySelectorAll('input[name=br]').forEach(r=>r.onchange=async()=>{baby.sec.brain=r.value;await baby.save();showBrain();note(r.value==='local'?'Choose a size and tap Download.':(baby.sec.web?'I will think in my server room.':'Set up my web gateway first (below). It is my server room.'))});
 const note=t=>$('sres').textContent=t;
 $('lload').onclick=async()=>{baby.sec.localModel=$('lm').value;await baby.save();$('lload').disabled=true;
   try{await loadLocal(baby.sec.localModel,note);note('My own brain is awake. I start empty, so teach me.')}catch(e){note('Could not start my brain: '+e.message)}$('lload').disabled=false};
@@ -252,10 +263,13 @@ $('gear').onclick=()=>{showBrain();if(baby.sec.earsModel)$('em').value=baby.sec.
   $('k0').style.display=baby.pkOn()?'inline-block':'none';$('k1').style.display=baby.pkOn()?'none':'inline-block';$('k2').style.display='none';
   note(baby.sec.lastSync?'Last sync: '+new Date(baby.sec.lastSync).toLocaleString():'');$('set').showModal()};
 $('close').onclick=()=>$('set').close();
-$('savekey').onclick=async()=>{baby.sec.apiKey=$('key').value.trim();$('key').value='';await baby.save();note('Claude key saved (encrypted on this device).')};
 $('savegw').onclick=async()=>{const o=baby.sec.web||{};const url=$('gwu').value.trim(),token=$('gwt').value.trim()||o.token;if(!url||!token){note('Need the gateway address and token.');return}
-  baby.sec.web={url,token};$('gwt').value='';await baby.save();note('Saved. Tap Test.')};
-$('testgw').onclick=async()=>{try{await baby.gw('/search?q=test');note('Gateway works.')}catch(e){note('Gateway problem: '+e.message)}};
+  baby.sec.web={url,token};baby.sec.brain='cloud';$('gwt').value='';await baby.save();showBrain();note('Saved. I will now think in my server room. Tap Test.')};
+$('testgw').onclick=async()=>{note('Testing…');try{await baby.gw('/search?q=test')}catch(e){note('Gateway problem: '+e.message);return}
+  const t=await baby.ask('Reply with one short friendly sentence.','Say you are ready.',[],{max:30});note(t.startsWith('(')?t:'Gateway works. My server room says: '+t.slice(0,80))};
+$('mklink').onclick=async()=>{if(!baby.sec.web&&!baby.sec.gh){note('Set up the gateway or storage first, so there is something to share.');return}
+  const l=await baby.linkCreate();const url=location.origin+location.pathname+'#link='+l.token;$('lnkurl').textContent=url;$('lnkpk').textContent=l.passkey;$('lnkout').style.display='block';
+  $('cplink').onclick=()=>navigator.clipboard.writeText(url).then(()=>note('Link copied.'),()=>note('Select and copy the link.'));$('cppk').onclick=()=>navigator.clipboard.writeText(l.passkey).then(()=>note('Passkey copied.'),()=>note('Select and copy the passkey.'))};
 $('savedev').onclick=async()=>{baby.sec.device=$('devname').value.trim();await baby.save();$('devn').textContent=baby.sec.device?'· '+baby.sec.device:'';note('Saved.')};
 $('savegh').onclick=async()=>{const o=baby.sec.gh||{};const repo=$('repo').value.trim().replace(/^https?:\/\/github.com\//,'').replace(/\.git$/,'');const token=$('tok').value.trim()||o.token;
   if(!repo||!token){note('Need the repo (owner/name) and a token.');return}baby.sec.gh={repo,token};$('tok').value='';await baby.save();note('Saved. Tap Sync now.')};

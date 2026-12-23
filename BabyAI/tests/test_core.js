@@ -7,12 +7,10 @@ function fakeNet() {
   const R = (code, body) => new Response(typeof body === 'object' && !(body instanceof Uint8Array) ? JSON.stringify(body) : body, { status: code });
   const f = async (url, o = {}) => {
     log.push((o.method || 'GET') + ' ' + url);
-    if (url.includes('api.anthropic.com')) {
-      const b = JSON.parse(o.body); return R(200, { content: [{ type: 'text', text: 'mock reply to: ' + b.messages.at(-1).content.slice(0, 30) }] });
-    }
     if (url.includes('wikipedia.org')) return R(200, { query: { pages: { 1: { index: 1, title: 'Sidechain compression', fullurl: 'https://en.wikipedia.org/wiki/Sidechain', extract: 'Sidechain compression ducks one signal using another. '.repeat(5) } } } });
     if (url.startsWith('https://gw.example')) {
       if (o.headers.Authorization !== 'Bearer gwtok') return R(401, { error: 'unauthorized' });
+      if (url.includes('/think')) { const b = JSON.parse(o.body); return R(200, { text: 'cloud reply to: ' + b.messages.at(-1).content.slice(0, 30) }); }
       if (url.includes('/search')) return R(200, { results: [{ url: 'https://site.com/a', title: 'A' }, { url: 'https://site.com/b', title: 'B' }] });
       if (url.includes('/sec')) return R(200, { name: 'Tesla, Inc.', cik: '1', filings: [{ form: '8-K', date: '2026-10-02', url: 'https://www.sec.gov/Archives/edgar/data/1/x/a.htm' }] });
       if (url.includes('/yt')) return R(200, { title: 'Mix tutorial', text: 'In this video we learn how to mix vocals with compression and EQ. '.repeat(4) });
@@ -66,18 +64,22 @@ function fakeNet() {
   console.log('ok compact/restore');
 
   // brain (no key, then key)
-  delete A.sec.brain; assert((await A.handle('hello')).includes('No brain chosen'));
-  A.sec.apiKey = 'k'; assert((await A.handle('hello there')).startsWith('mock reply'));
-  assert((await A.handle('/research mixing')).startsWith('mock reply'));
-  console.log('ok brain');
+  delete A.sec.brain; assert((await A.handle('hello')).includes('not available'));
+  A.sec.brain = 'cloud'; assert((await A.handle('hello')).includes('needs my web gateway'));
+  A.sec.web = { url: 'https://gw.example', token: 'gwtok' }; assert((await A.handle('hello there')).startsWith('cloud reply to: hello there'));
+  A.sec.web.token = 'bad'; assert((await A.handle('hello again')).includes('did not answer'));
+  A.sec.web.token = 'gwtok';
+  // if the server room is unreachable but the on-device brain is downloaded, fall back to it
+  A.sec.localModel = 'x'; A.localBrain = { generate: async () => 'fallback from my own device' }; A.sec.web.token = 'bad';
+  assert((await A.handle('still there')).includes('fallback from my own device')); A.sec.web.token = 'gwtok'; delete A.localBrain; delete A.sec.localModel; delete A.sec.web;
+  console.log('ok brain (server room + fallback)');
 
   // own on-device brain (fake model) works with no key and no internet
   const seen = []; A.localBrain = { generate: async (sys, msgs, max) => { seen.push(sys); return 'local says hi'; } };
-  const keep = A.sec.apiKey; delete A.sec.apiKey; A.sec.brain = 'local';
+  A.sec.brain = 'local';
   assert.equal(await A.handle('what do you know about kick drums'), 'local says hi');
   assert(seen[0].includes('sidechain'), 'local brain got recalled memory');
-  assert((await A.handle('/research x')).includes('needs the Claude brain'));
-  A.sec.brain = 'claude'; A.sec.apiKey = keep; delete A.localBrain;
+  A.sec.brain = 'cloud'; delete A.localBrain;
   console.log('ok own brain');
 
   // ---- labs, lessons, web, languages (scripted fake brain)
@@ -120,8 +122,34 @@ function fakeNet() {
     assert((await L.handle('/study 1')).includes('eq basics')); assert(!(await L.handle('/queue')).includes('eq basics'));
     // language
     await L.handle('/language es'); prompts.length = 0; await L.handle('hola'); assert(prompts.at(-1).includes('Reply in Spanish'));
-    await L.handle('/language en'); delete L.sec.web; delete L.localBrain; L.sec.brain = 'claude';
+    await L.handle('/language en'); delete L.sec.web; delete L.localBrain; L.sec.brain = 'cloud';
     console.log('ok labs, lessons, web, queue, language');
+  }
+
+  // ---- slang dictionary and learning new words
+  {
+    const S = A; S.sec.brain = 'local'; const seen = []; S.localBrain = { generate: async (sys) => { seen.push(sys); return 'ok'; } };
+    assert(S.recall('whats up greeting').some(i => i.id.startsWith('seed-slang')), 'seeded slang is searchable');
+    assert((await S.handle('rizzler means somebody with a lot of charm')).includes('I will remember'));
+    assert((await S.handle('/recall rizzler')).includes('charm'));
+    await S.handle('yo what is a rizzler'); assert(seen.at(-1).includes('rizzler'), 'learned word is recalled for the brain');
+    assert(seen.at(-1).includes('ask what it means'), 'told to ask when it does not understand');
+    await S.handle('/means mid | not great, average'); assert((await S.handle('/recall average')).includes('mid'));
+    delete S.localBrain; S.sec.brain = 'cloud';
+    console.log('ok slang');
+  }
+
+  // ---- smart link: carry settings to a new device
+  {
+    const { packLink, unpackLink, newPasskey } = require('../web/core.js');
+    const pk = newPasskey(); assert(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$/.test(pk));
+    const tok = await packLink({ web: { url: 'https://gw.example', token: 'gwtok' }, gh: { repo: 'me/store', token: 'tok' } }, pk, 1000, 1000);
+    assert(!tok.includes('gwtok') && !tok.includes('gw.example'), 'link does not show secrets');
+    const o = await unpackLink(tok, pk.toLowerCase().replace(/-/g, ' '), 1000, 2000); assert.equal(o.web.token, 'gwtok'); assert.equal(o.gh.repo, 'me/store');
+    await assert.rejects(unpackLink(tok, 'AAAA-BBBB-CCCC', 1000, 2000), /passkey does not open/);
+    await assert.rejects(unpackLink(tok, pk, 1000, 1000 + 16 * 60000), /expired/);
+    A.sec.web = { url: 'https://gw.example', token: 'gwtok' }; const L2 = await A.linkCreate(); assert(L2.token.length > 100 && L2.passkey);
+    delete A.sec.web; console.log('ok smart link');
   }
 
   // ---- ears: learn from transcribed audio
@@ -138,7 +166,7 @@ function fakeNet() {
     E.ears = { transcribeBuffer: async ab => 'podcast text about mastering for streaming platforms and loudness targets and true peak limits. '.repeat(2) };
     const orig = net.bytes; E.fetch = async (u, o) => u.includes('/audio') ? new Response(new Uint8Array([1, 2, 3])) : net(u, o);
     assert((await E.handle('/listen https://pod.com/a.mp3')).includes('I listened'));
-    E.fetch = net; delete E.ears; delete E.localBrain; delete E.sec.web; E.sec.brain = 'claude';
+    E.fetch = net; delete E.ears; delete E.localBrain; delete E.sec.web; E.sec.brain = 'cloud';
     console.log('ok ears');
   }
 

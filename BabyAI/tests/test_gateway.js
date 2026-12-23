@@ -18,6 +18,13 @@ const assert = require('assert'), fs = require('fs'), os = require('os'), path =
   globalThis.fetch = async () => new Response('<title>T</title><p>Body text here</p>', { headers: { 'content-type': 'text/html' } });
   const r = await W.default.fetch(new Request('https://w/read?url=https://a.com/x', { headers: { Authorization: 'Bearer secret' } }), env);
   assert.equal(r.status, 200); assert((await r.json()).text.includes('Body text here'));
+  const post = (b, e) => W.default.fetch(new Request('https://w/think', { method: 'POST', headers: { Authorization: 'Bearer secret', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }), e);
+  let seenArgs; const envAI = { TOKEN: 'secret', AI: { run: async (m, a) => { seenArgs = [m, a]; return { response: 'hello from the server room' }; } } };
+  const th = await post({ system: 'be brief', messages: [{ role: 'user', content: 'hi' }], max_tokens: 5000 }, envAI);
+  assert.equal(th.status, 200); assert.equal((await th.json()).text, 'hello from the server room');
+  assert.equal(seenArgs[0], '@cf/meta/llama-3.1-8b-instruct'); assert.equal(seenArgs[1].max_tokens, 1000); assert.equal(seenArgs[1].messages[0].role, 'system');
+  assert.equal((await post({ messages: [] }, { TOKEN: 'secret' })).status, 502, 'missing AI binding explained');
+  assert.equal((await W.default.fetch(new Request('https://w/think', { method: 'POST', body: '{}' }), envAI)).status, 401, 'think needs the token');
   const hdr = { headers: { Authorization: 'Bearer secret' } };
   assert.equal((await W.default.fetch(new Request('https://w/audio?url=https://www.youtube.com/watch?v=abcdefghijk', hdr), env)).status, 502, 'youtube blocked');
   assert.equal((await W.default.fetch(new Request('https://w/audio?url=https://www.tiktok.com/@a/video/1', hdr), env)).status, 502, 'tiktok blocked');

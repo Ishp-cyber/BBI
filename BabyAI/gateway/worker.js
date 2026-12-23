@@ -1,7 +1,7 @@
 // BABY AI WEB GATEWAY: your own tiny private web-fetcher on Cloudflare Workers (free plan).
 // Why: browsers block apps from reading other websites directly. This does the fetching for Baby AI.
 // Only requests that carry YOUR secret token are served. Set the token as a Worker secret named TOKEN.
-// Endpoints: /search?q=  /read?url=  /yt?url=  /feed?url=  /sec?ticker=  /audio?url= (public podcast / audio files only)
+// Endpoints: /think (POST, the AI brain)  /search?q=  /read?url=  /yt?url=  /feed?url=  /sec?ticker=  /audio?url= (public podcast / audio files only)
 // Optional variable CONTACT = your email (the SEC asks for it) and ALLOWED_ORIGIN = your app address.
 
 const UA = 'Mozilla/5.0 (compatible; BabyAI-Gateway/1.0)';
@@ -107,20 +107,33 @@ async function yt(u) {
   return { url: 'https://youtu.be/' + id, title, text: text.slice(0, 20000) };
 }
 
+// The "server room": your own AI model running on Cloudflare's GPUs through Workers AI. Open models only.
+export async function think(body, env) {
+  if (!env.AI) throw new Error('the AI binding is missing. In the Worker: Settings > Bindings > Add > Workers AI, name it AI');
+  const model = env.MODEL || '@cf/meta/llama-3.1-8b-instruct';
+  const messages = [{ role: 'system', content: String(body.system || '').slice(0, 6000) }];
+  for (const m of (body.messages || []).slice(-12)) messages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 6000) });
+  const out = await env.AI.run(model, { messages, max_tokens: Math.min(Number(body.max_tokens) || 400, 1000) });
+  const text = (out && (out.response || (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content) || (out.result && out.result.response))) || '';
+  if (!text) throw new Error('the model returned nothing');
+  return { text: String(text), model };
+}
+
 export default {
   async fetch(req, env) {
-    const cors = { 'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*', 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET,OPTIONS' };
+    const cors = { 'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN || '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (!env.TOKEN || req.headers.get('Authorization') !== 'Bearer ' + env.TOKEN) return json({ error: 'unauthorized' }, 401, cors);
     const u = new URL(req.url);
     try {
+      if (u.pathname === '/think' && req.method === 'POST') return json(await think(await req.json(), env), 200, cors);
       if (u.pathname === '/read') return json(await read(u.searchParams.get('url') || ''), 200, cors);
       if (u.pathname === '/search') return json(await search(u.searchParams.get('q') || ''), 200, cors);
       if (u.pathname === '/audio') return await audio(u.searchParams.get('url') || '', cors);
       if (u.pathname === '/feed') return json(await feed(u.searchParams.get('url') || ''), 200, cors);
       if (u.pathname === '/sec') return json(await sec(u.searchParams.get('ticker') || '', env), 200, cors);
       if (u.pathname === '/yt') return json(await yt(u.searchParams.get('url') || ''), 200, cors);
-      return json({ ok: true, endpoints: ['/search', '/read', '/yt', '/feed', '/sec', '/audio'] }, 200, cors);
+      return json({ ok: true, endpoints: ['/think', '/search', '/read', '/yt', '/feed', '/sec', '/audio'] }, 200, cors);
     } catch (e) { return json({ error: e.message }, 502, cors); }
   }
 };
