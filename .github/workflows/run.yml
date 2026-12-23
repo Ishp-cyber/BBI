@@ -22,7 +22,9 @@ jobs:
         with:
           node-version: "22"
       - name: Run tests
-        run: node "$(find . -name test_core.js -not -path './node_modules/*' | head -1)"
+        run: |
+          set -e
+          for f in $(find . -name 'test_*.js' -not -path './node_modules/*'); do node "$f"; done
 
   deploy:
     needs: test
