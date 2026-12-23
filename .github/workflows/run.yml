@@ -43,3 +43,31 @@ jobs:
           path: ${{ steps.find.outputs.dir }}
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  setup-files:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the PC and phone setup files
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          if [ "${repo,,}" = "$owner.github.io" ]; then url="https://$owner.github.io/"; else url="https://$owner.github.io/$repo/"; fi
+          mkdir -p out
+          printf '@echo off\r\nstart "" msedge --app=%s\r\n' "$url" > "out/1 - Baby AI for PC.bat"
+          cat > "out/2 - Baby AI for phone.txt" <<TXT
+          BABY AI ON YOUR PHONE
+          Your address: $url
+          1. Open that address in Chrome on your Android phone.
+          2. Tap the menu (three dots), then Install app (or Add to Home screen).
+          3. Open Baby AI from your home screen like any other app.
+          4. On iPhone use Safari: Share, then Add to Home Screen.
+          5. To skip typing tokens: on your PC open Baby AI > Settings > Link another device.
+             Open that link on the phone and type the passkey.
+          TXT
+          sed -i 's/^ *//' "out/2 - Baby AI for phone.txt"
+          printf 'Your Baby AI address: %s\r\nDouble-click "1 - Baby AI for PC.bat" to open it as its own window (needs Microsoft Edge).\r\nBetter: open the address once in Edge or Chrome and use Install app, so it gets a Start menu icon.\r\n' "$url" > out/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BabyAI-Setup
+          path: out
